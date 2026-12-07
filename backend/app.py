@@ -8,7 +8,7 @@ Endpoints:
   GET  /api/v1/model/info      -> model version + label info
   POST /api/v1/predict         -> single comment prediction (toxicity + emotion)
   POST /api/v1/predict/batch   -> list of comments -> list of predictions
-  POST /api/v1/explain         -> SHAP explanation for one comment + one label
+  POST /api/v1/explain         -> occlusion-based (leave-one-word-out) explanation for one comment + one label
 
 Run:
   cd backend
