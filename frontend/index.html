@@ -1,0 +1,883 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>ToxicGuard AI — Comment Analyzer</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<script src="chart.umd.js"></script>
+<style>
+  :root{
+    --bg:#0a0c12;
+    --panel:#12151f;
+    --panel2:#161a26;
+    --line:#232838;
+    --text:#eef0f5;
+    --muted:#8b93a7;
+    --accent:#7c5cff;
+    --accent-soft:rgba(124,92,255,0.14);
+    --accent-dim:#5b46b8;
+    --danger:#e34a4a;
+    --danger-soft:rgba(227,74,74,0.12);
+    --warn:#e0a63d;
+    --warn-soft:rgba(224,166,61,0.12);
+    --safe:#3ecf8e;
+    --safe-soft:rgba(62,207,142,0.12);
+    --sans:'Inter', sans-serif;
+    --mono:'IBM Plex Mono', monospace;
+  }
+  *{ box-sizing:border-box; }
+  body{ margin:0; background:var(--bg); color:var(--text); font-family:var(--sans); }
+  a{ color:inherit; }
+
+  .app{ display:flex; min-height:100vh; }
+
+  /* ---------------- sidebar ---------------- */
+  .sidebar{
+    width:230px; flex-shrink:0; background:var(--panel);
+    border-right:1px solid var(--line); padding:20px 14px; display:flex; flex-direction:column;
+    position:sticky; top:0; height:100vh;
+  }
+  .brand{ display:flex; align-items:center; gap:10px; padding:6px 8px 22px; }
+  .brand-icon{
+    width:34px; height:34px; border-radius:9px; flex-shrink:0;
+    background:linear-gradient(135deg, var(--accent), #4f39c9);
+    display:flex; align-items:center; justify-content:center;
+  }
+  .brand-name{ font-weight:800; font-size:0.98rem; line-height:1.2; }
+  .brand-sub{ font-size:0.68rem; color:var(--muted); }
+
+  nav.navlist{ display:flex; flex-direction:column; gap:2px; }
+  .navitem{
+    display:flex; align-items:center; gap:11px; padding:9px 12px; border-radius:8px;
+    font-size:0.86rem; color:var(--muted); cursor:pointer; user-select:none;
+    transition:background 0.12s ease, color 0.12s ease;
+  }
+  .navitem:hover{ background:var(--panel2); color:var(--text); }
+  .navitem.active{ background:var(--accent); color:#fff; font-weight:600; }
+  .navitem .ic{ width:17px; text-align:center; opacity:0.9; }
+
+  .sidebar-footer{
+    margin-top:auto; background:linear-gradient(160deg, var(--accent-soft), transparent);
+    border:1px solid var(--line); border-radius:12px; padding:16px;
+  }
+  .sidebar-footer .sf-title{ font-weight:700; font-size:0.85rem; margin-bottom:4px; }
+  .sidebar-footer .sf-sub{ font-size:0.74rem; color:var(--muted); line-height:1.5; }
+
+  /* ---------------- main ---------------- */
+  .main{ flex:1; min-width:0; padding:26px 34px 60px; }
+
+  .topbar{ display:flex; align-items:flex-start; justify-content:space-between; margin-bottom:26px; gap:20px; }
+  .topbar h1{ font-size:1.5rem; margin:0 0 8px; font-weight:700; }
+  .topbar h1 .accent{ color:var(--accent); }
+  .topbar p{ margin:0; color:var(--muted); font-size:0.88rem; max-width:560px; line-height:1.6; }
+  .top-actions{ display:flex; align-items:center; gap:10px; flex-shrink:0; }
+  .btn-ghost{
+    display:flex; align-items:center; gap:7px; background:var(--panel2); border:1px solid var(--line);
+    color:var(--text); font-size:0.8rem; font-weight:500; padding:9px 14px; border-radius:8px; cursor:pointer;
+  }
+  .btn-ghost:hover{ border-color:var(--accent); }
+  .mode-toggle{
+    width:46px; height:26px; border-radius:999px; background:var(--accent); position:relative; cursor:pointer;
+    flex-shrink:0;
+  }
+  .mode-toggle::after{
+    content:''; position:absolute; width:20px; height:20px; border-radius:50%; background:#fff;
+    top:3px; right:3px; transition:0.2s;
+  }
+  .status-pill{
+    display:flex; align-items:center; gap:7px; font-family:var(--mono); font-size:0.72rem; color:var(--muted);
+    border:1px solid var(--line); border-radius:999px; padding:6px 12px; white-space:nowrap;
+  }
+  .dot{ width:7px; height:7px; border-radius:50%; background:var(--safe); }
+  .dot.offline{ background:var(--danger); }
+
+  .view{ display:none; }
+  .view.active{ display:block; }
+
+  /* ---------------- cards / grid ---------------- */
+  .card{ background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:20px; }
+  .card-label{ font-size:0.72rem; text-transform:uppercase; letter-spacing:0.07em; color:var(--muted); font-weight:600; margin-bottom:14px; }
+
+  .grid-3{ display:grid; grid-template-columns:1fr 1fr 1.3fr; gap:16px; margin-top:16px; }
+  .grid-2{ display:grid; grid-template-columns:1fr 1fr; gap:16px; margin-top:16px; }
+  .grid-3-eq{ display:grid; grid-template-columns:1fr 1fr 1fr; gap:16px; margin-top:16px; }
+  @media (max-width:1000px){ .grid-3, .grid-2, .grid-3-eq{ grid-template-columns:1fr; } }
+
+  textarea#commentInput{
+    width:100%; min-height:64px; resize:vertical; background:var(--panel2); border:1px solid var(--line);
+    border-radius:9px; color:var(--text); font-family:var(--sans); font-size:0.95rem; padding:14px; outline:none;
+  }
+  textarea#commentInput:focus{ border-color:var(--accent); }
+  .input-label{ font-size:0.78rem; color:var(--muted); margin-bottom:8px; }
+  .input-row{ display:flex; align-items:center; justify-content:space-between; margin-top:12px; }
+  .char-count{ font-family:var(--mono); font-size:0.72rem; color:var(--muted); }
+  .btn-primary{
+    display:flex; align-items:center; gap:8px; background:var(--accent); color:#fff; border:none;
+    padding:11px 20px; border-radius:9px; font-weight:600; font-size:0.87rem; cursor:pointer;
+  }
+  .btn-primary:hover{ background:#8f6bff; }
+  .btn-primary:disabled{ opacity:0.5; cursor:not-allowed; }
+
+  /* verdict banner */
+  .verdict-banner{
+    display:flex; align-items:center; justify-content:space-between; gap:20px; margin-top:16px;
+    padding:18px 22px; border-radius:12px; border:1px solid var(--line);
+  }
+  .verdict-banner.flagged{ background:var(--danger-soft); border-color:rgba(227,74,74,0.35); }
+  .verdict-banner.clean{ background:var(--safe-soft); border-color:rgba(62,207,142,0.35); }
+  .vb-left{ display:flex; align-items:center; gap:14px; }
+  .vb-icon{ width:44px; height:44px; border-radius:11px; display:flex; align-items:center; justify-content:center; font-size:1.3rem; flex-shrink:0; }
+  .verdict-banner.flagged .vb-icon{ background:rgba(227,74,74,0.18); }
+  .verdict-banner.clean .vb-icon{ background:rgba(62,207,142,0.18); }
+  .vb-title{ font-weight:700; font-size:1rem; margin-bottom:2px; }
+  .verdict-banner.flagged .vb-title{ color:var(--danger); }
+  .verdict-banner.clean .vb-title{ color:var(--safe); }
+  .vb-sub{ font-size:0.8rem; color:var(--muted); }
+  .vb-right{ text-align:right; }
+  .vb-score-label{ font-size:0.7rem; color:var(--muted); text-transform:uppercase; letter-spacing:0.05em; }
+  .vb-score{ font-size:1.7rem; font-weight:800; }
+  .risk-chip{ display:inline-block; margin-top:4px; font-family:var(--mono); font-size:0.68rem; font-weight:700;
+    padding:3px 10px; border-radius:999px; }
+  .risk-chip.high{ background:rgba(227,74,74,0.18); color:var(--danger); }
+  .risk-chip.medium{ background:rgba(224,166,61,0.18); color:var(--warn); }
+  .risk-chip.low{ background:rgba(62,207,142,0.18); color:var(--safe); }
+
+  /* gauge */
+  .gauge-wrap{ display:flex; flex-direction:column; align-items:center; }
+  .gauge-score{ font-size:2rem; font-weight:800; margin-top:-52px; }
+  .gauge-caption{ font-size:0.8rem; color:var(--muted); margin-top:2px; }
+  .gauge-scale{ display:flex; justify-content:space-between; width:100%; font-family:var(--mono); font-size:0.68rem; color:var(--muted); margin-top:6px; }
+
+  /* emotion circle */
+  .emotion-wrap{ display:flex; flex-direction:column; align-items:center; }
+  .emotion-circle{
+    width:96px; height:96px; border-radius:50%; display:flex; align-items:center; justify-content:center;
+    font-size:2.3rem; margin-bottom:12px; border:2px solid var(--line);
+  }
+  .emotion-name{ font-weight:700; font-size:1.05rem; text-transform:capitalize; }
+  .emotion-conf{ font-size:0.78rem; color:var(--muted); }
+
+  /* breakdown ledger */
+  .breakdown-row{ display:grid; grid-template-columns:100px 1fr 40px; align-items:center; gap:10px; padding:6px 0; }
+  .breakdown-label{ font-size:0.8rem; text-transform:capitalize; }
+  .breakdown-track{ height:7px; background:var(--panel2); border-radius:4px; overflow:hidden; }
+  .breakdown-fill{ height:100%; border-radius:4px; transition:width 0.6s ease; }
+  .breakdown-val{ font-family:var(--mono); font-size:0.74rem; color:var(--muted); text-align:right; }
+  .view-detail-link{ display:inline-block; margin-top:10px; color:var(--accent); font-size:0.8rem; text-decoration:none; cursor:pointer; }
+
+  /* highlighted content */
+  .highlighted-text{ font-size:0.95rem; line-height:1.9; padding:14px; background:var(--panel2); border-radius:9px; }
+  mark.flag{ background:var(--danger-soft); color:#ff9d9d; padding:1px 5px; border-radius:4px; font-weight:600; }
+  .phrase-box{
+    margin-top:14px; padding:14px 16px; background:var(--panel2); border-radius:9px;
+    display:flex; align-items:flex-start; justify-content:space-between; gap:14px;
+  }
+  .phrase-chip{ display:inline-block; background:var(--danger-soft); color:#ff9d9d; padding:4px 10px; border-radius:6px; font-size:0.82rem; font-weight:600; margin-bottom:6px; }
+  .phrase-desc{ font-size:0.8rem; color:var(--muted); line-height:1.6; }
+  .impact-chip{ font-family:var(--mono); font-size:0.68rem; font-weight:700; background:var(--danger-soft); color:var(--danger); padding:4px 9px; border-radius:999px; white-space:nowrap; }
+
+  .legend-row{ display:flex; flex-wrap:wrap; gap:14px; margin-top:14px; }
+  .legend-item{ display:flex; align-items:center; gap:6px; font-size:0.76rem; color:var(--muted); }
+  .legend-dot{ width:8px; height:8px; border-radius:50%; }
+
+  /* three-panel row */
+  .panel-title{ display:flex; align-items:center; gap:8px; font-weight:700; font-size:0.88rem; margin-bottom:12px; }
+  .panel-title .ic{ width:26px; height:26px; border-radius:7px; background:var(--accent-soft); color:var(--accent);
+    display:flex; align-items:center; justify-content:center; font-size:0.85rem; }
+  .summary-text{ font-size:0.82rem; color:var(--muted); line-height:1.7; margin-bottom:12px; }
+  .check-item{ display:flex; align-items:flex-start; gap:8px; font-size:0.8rem; color:var(--text); margin-bottom:8px; line-height:1.5; }
+  .check-item .cm{ color:var(--safe); flex-shrink:0; }
+  .cat-row{ display:flex; align-items:center; gap:10px; margin-top:14px; font-size:0.8rem; color:var(--muted); }
+  .cat-chip{ background:var(--danger-soft); color:var(--danger); font-weight:700; padding:3px 9px; border-radius:6px; font-size:0.78rem; }
+  .conf-chip{ background:var(--panel2); border:1px solid var(--line); padding:3px 9px; border-radius:6px; font-size:0.76rem; }
+
+  .btn-block{
+    width:100%; margin-top:10px; background:transparent; border:1px solid var(--danger); color:var(--danger);
+    padding:11px; border-radius:9px; font-weight:600; font-size:0.84rem; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:8px;
+  }
+  .btn-block:hover{ background:var(--danger-soft); }
+  .btn-block.allowed{ border-color:var(--safe); color:var(--safe); }
+  .btn-block.allowed:hover{ background:var(--safe-soft); }
+
+  .ba-label{ font-size:0.72rem; color:var(--muted); margin-bottom:6px; text-transform:uppercase; letter-spacing:0.05em; }
+  .ba-text{ background:var(--panel2); border-radius:8px; padding:10px 12px; font-size:0.82rem; margin-bottom:14px; }
+  .ba-arrow{ text-align:center; color:var(--muted); margin:6px 0; }
+  .ba-result{ padding:12px 14px; border-radius:8px; font-size:0.82rem; }
+  .ba-result.blocked{ background:var(--danger-soft); }
+  .ba-result.allowed{ background:var(--safe-soft); }
+  .ba-result-title{ font-weight:700; display:flex; align-items:center; gap:6px; margin-bottom:4px; }
+  .ba-result.blocked .ba-result-title{ color:var(--danger); }
+  .ba-result.allowed .ba-result-title{ color:var(--safe); }
+  .ba-result-sub{ color:var(--muted); font-size:0.78rem; }
+
+  /* dashboard stat cards */
+  .stat-card{ background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:16px 18px; }
+  .stat-label{ font-size:0.76rem; color:var(--muted); margin-bottom:8px; }
+  .stat-value{ font-size:1.5rem; font-weight:800; }
+  .stat-delta{ font-size:0.72rem; margin-top:4px; }
+  .stat-delta.up{ color:var(--safe); }
+  .stat-delta.warn{ color:var(--warn); }
+  .stat-value.emotion-mini{ font-size:1.1rem; display:flex; align-items:center; gap:8px; }
+
+  table.history-table{ width:100%; border-collapse:collapse; font-size:0.83rem; }
+  table.history-table th{ text-align:left; color:var(--muted); font-weight:600; font-size:0.72rem; text-transform:uppercase;
+    letter-spacing:0.05em; padding:8px 10px; border-bottom:1px solid var(--line); }
+  table.history-table td{ padding:11px 10px; border-bottom:1px solid var(--line); vertical-align:middle; }
+  table.history-table tr:hover td{ background:var(--panel2); cursor:pointer; }
+  .badge-sm{ font-family:var(--mono); font-size:0.68rem; font-weight:700; padding:3px 9px; border-radius:999px; }
+  .badge-sm.flagged{ background:var(--danger-soft); color:var(--danger); }
+  .badge-sm.clean{ background:var(--safe-soft); color:var(--safe); }
+
+  .endpoint-row{ display:grid; grid-template-columns:70px 1fr 1.6fr; gap:14px; padding:12px 0; border-bottom:1px solid var(--line); font-size:0.83rem; align-items:baseline; }
+  .method-chip{ font-family:var(--mono); font-weight:700; font-size:0.72rem; padding:3px 8px; border-radius:5px; text-align:center; }
+  .method-chip.get{ background:var(--safe-soft); color:var(--safe); }
+  .method-chip.post{ background:var(--accent-soft); color:var(--accent); }
+  code.path{ font-family:var(--mono); font-size:0.82rem; color:var(--text); }
+
+  .empty-state{ text-align:center; padding:50px 20px; color:var(--muted); font-size:0.88rem; }
+</style>
+</head>
+<body>
+
+<div class="app">
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-icon">🛡️</div>
+      <div>
+        <div class="brand-name">ToxicGuard AI</div>
+        <div class="brand-sub">Comment Analyzer</div>
+      </div>
+    </div>
+
+    <nav class="navlist">
+      <div class="navitem active" data-view="analyze"><span class="ic">✎</span> Analyze</div>
+      <div class="navitem" data-view="dashboard"><span class="ic">▦</span> Dashboard</div>
+      <div class="navitem" data-view="history"><span class="ic">◷</span> History</div>
+      <div class="navitem" data-view="settings"><span class="ic">⚙</span> Settings</div>
+      <div class="navitem" data-view="extension"><span class="ic">⧉</span> Chrome Extension</div>
+      <div class="navitem" data-view="apidocs"><span class="ic">▤</span> API Docs</div>
+      <div class="navitem" data-view="about"><span class="ic">ⓘ</span> About</div>
+    </nav>
+
+    <div class="sidebar-footer">
+      <div class="sf-title">Stay protected.</div>
+      <div class="sf-sub">Keep conversations safe with real-time toxicity &amp; emotion analysis.</div>
+    </div>
+  </aside>
+
+  <div class="main">
+
+    <!-- ================= ANALYZE VIEW ================= -->
+    <div class="view active" id="view-analyze">
+      <div class="topbar">
+        <div>
+          <h1><span class="accent">Analyze</span> a comment before it goes live.</h1>
+          <p>Paste any comment below. The model scores it across six toxicity categories and seven emotions, then explains — in plain language — exactly which words drove the decision.</p>
+        </div>
+        <div class="top-actions">
+          <div class="btn-ghost" id="exportBtn">⬇ Export Report</div>
+          <div class="status-pill"><span class="dot" id="statusDot"></span><span id="statusText">checking model…</span></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="input-label">Enter comment</div>
+        <textarea id="commentInput" placeholder="e.g. Shut up, nobody asked for your opinion you idiot."></textarea>
+        <div class="input-row">
+          <span class="char-count"><span id="charCount">0</span> / 2000</span>
+          <button class="btn-primary" id="analyzeBtn">✨ Analyze Comment</button>
+        </div>
+      </div>
+
+      <div id="results" style="display:none;">
+        <div class="verdict-banner" id="verdictBanner">
+          <div class="vb-left">
+            <div class="vb-icon" id="vbIcon">⚠</div>
+            <div>
+              <div class="vb-title" id="vbTitle">Toxicity Detected</div>
+              <div class="vb-sub" id="vbSub">This comment violates our community guidelines.</div>
+            </div>
+          </div>
+          <div class="vb-right">
+            <div class="vb-score-label">Overall Toxicity Score</div>
+            <div class="vb-score" id="vbScore">0%</div>
+            <div class="risk-chip" id="riskChip">LOW RISK</div>
+          </div>
+        </div>
+
+        <div class="grid-3">
+          <div class="card">
+            <div class="card-label">Toxicity Score</div>
+            <div class="gauge-wrap">
+              <div id="gaugeSvg"></div>
+              <div class="gauge-score" id="gaugeScoreText">0%</div>
+              <div class="gauge-caption" id="gaugeCaption">Low Risk</div>
+              <div class="gauge-scale"><span>0%</span><span>100%</span></div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-label">Emotion Detected</div>
+            <div class="emotion-wrap">
+              <div class="emotion-circle" id="emotionCircle">🙂</div>
+              <div class="emotion-name" id="emotionName">Neutral</div>
+              <div class="emotion-conf" id="emotionConf">0% confidence</div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-label">Toxicity Breakdown</div>
+            <div id="breakdownList"></div>
+            <a class="view-detail-link" id="detailLink">View detailed explanation →</a>
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-label">Highlighted Toxic Content</div>
+            <div class="highlighted-text" id="highlightedText">—</div>
+            <div class="phrase-box" id="phraseBox" style="display:none;">
+              <div>
+                <span class="phrase-chip" id="phraseChip">—</span>
+                <div class="phrase-desc" id="phraseDesc">—</div>
+              </div>
+              <span class="impact-chip" id="impactChip">High Impact</span>
+            </div>
+            <div class="legend-row">
+              <span class="legend-item"><span class="legend-dot" style="background:#e34a4a"></span>Insult</span>
+              <span class="legend-item"><span class="legend-dot" style="background:#e0a63d"></span>Obscene</span>
+              <span class="legend-item"><span class="legend-dot" style="background:#c15ce0"></span>Threat</span>
+              <span class="legend-item"><span class="legend-dot" style="background:#5c9de0"></span>Identity Hate</span>
+              <span class="legend-item"><span class="legend-dot" style="background:#e34a4a"></span>Toxic</span>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-label">Toxicity Radar</div>
+            <canvas id="radarChart" height="220"></canvas>
+          </div>
+        </div>
+
+        <div class="grid-3-eq">
+          <div class="card">
+            <div class="panel-title"><span class="ic">◈</span> AI Analysis Summary</div>
+            <div class="summary-text" id="summaryText">—</div>
+            <div id="checkList"></div>
+            <div class="cat-row">
+              Primary Category: <span class="cat-chip" id="primaryCatChip">—</span>
+              <span class="conf-chip" id="primaryConfChip">—</span>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="panel-title"><span class="ic">🛡</span> Moderation Suggestion</div>
+            <div class="summary-text" id="modSuggestionText">—</div>
+            <button class="btn-block" id="blockBtn">🚫 Block Comment</button>
+            <div class="summary-text" style="margin-top:8px; margin-bottom:0;" id="modConfidence">Confidence: —</div>
+          </div>
+
+          <div class="card">
+            <div class="panel-title"><span class="ic">⇄</span> Before / After Moderation</div>
+            <div class="ba-label">Original Comment</div>
+            <div class="ba-text" id="baOriginal">—</div>
+            <div class="ba-arrow">↓</div>
+            <div class="ba-label">Moderation Result</div>
+            <div class="ba-result" id="baResult">
+              <div class="ba-result-title" id="baResultTitle">—</div>
+              <div class="ba-result-sub" id="baResultSub">—</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ================= DASHBOARD VIEW ================= -->
+    <div class="view" id="view-dashboard">
+      <div class="topbar">
+        <div>
+          <h1>Dashboard <span class="accent">Overview</span></h1>
+          <p>Aggregated stats from everything you've analyzed on this device, tracked locally in your browser.</p>
+        </div>
+      </div>
+
+      <div id="dashboardEmpty" class="card empty-state">No comments analyzed yet. Head to <strong>Analyze</strong> to get started — your stats will appear here automatically.</div>
+
+      <div id="dashboardContent" style="display:none;">
+        <div class="grid-3-eq" style="grid-template-columns:repeat(5,1fr);">
+          <div class="stat-card"><div class="stat-label">Comments Analyzed</div><div class="stat-value" id="statTotal">0</div></div>
+          <div class="stat-card"><div class="stat-label">Toxic Comments</div><div class="stat-value" id="statToxic" style="color:var(--danger)">0</div></div>
+          <div class="stat-card"><div class="stat-label">Safe Comments</div><div class="stat-value" id="statSafe" style="color:var(--safe)">0</div></div>
+          <div class="stat-card"><div class="stat-label">Average Toxicity</div><div class="stat-value" id="statAvg">0%</div></div>
+          <div class="stat-card"><div class="stat-label">Most Detected Emotion</div><div class="stat-value emotion-mini" id="statEmotion">—</div></div>
+        </div>
+
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-label">Toxicity Trend (Last 7 Days)</div>
+            <canvas id="trendChart" height="180"></canvas>
+          </div>
+          <div class="card">
+            <div class="card-label">Category Distribution</div>
+            <canvas id="donutChart" height="180"></canvas>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ================= HISTORY VIEW ================= -->
+    <div class="view" id="view-history">
+      <div class="topbar">
+        <div>
+          <h1>Analysis <span class="accent">History</span></h1>
+          <p>Every comment you've analyzed on this device. Click a row to load it back into the Analyzer.</p>
+        </div>
+        <div class="top-actions"><div class="btn-ghost" id="clearHistoryBtn">🗑 Clear History</div></div>
+      </div>
+      <div class="card">
+        <div id="historyEmpty" class="empty-state">No history yet.</div>
+        <table class="history-table" id="historyTable" style="display:none;">
+          <thead><tr><th>Time</th><th>Comment</th><th>Verdict</th><th>Primary Category</th></tr></thead>
+          <tbody id="historyBody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- ================= SETTINGS VIEW ================= -->
+    <div class="view" id="view-settings">
+      <div class="topbar"><div><h1><span class="accent">Settings</span></h1><p>Model configuration for this ToxicGuard instance. Edit thresholds in <code>backend/model.py</code>.</p></div></div>
+      <div class="card">
+        <div class="card-label">Per-Category Thresholds</div>
+        <div class="breakdown-row" style="grid-template-columns:160px 1fr;"><div class="breakdown-label">toxic</div><div class="breakdown-val" style="text-align:left;">0.50</div></div>
+        <div class="breakdown-row" style="grid-template-columns:160px 1fr;"><div class="breakdown-label">severe_toxic</div><div class="breakdown-val" style="text-align:left;">0.50</div></div>
+        <div class="breakdown-row" style="grid-template-columns:160px 1fr;"><div class="breakdown-label">obscene</div><div class="breakdown-val" style="text-align:left;">0.50</div></div>
+        <div class="breakdown-row" style="grid-template-columns:160px 1fr;"><div class="breakdown-label">threat</div><div class="breakdown-val" style="text-align:left;">0.30</div></div>
+        <div class="breakdown-row" style="grid-template-columns:160px 1fr;"><div class="breakdown-label">insult</div><div class="breakdown-val" style="text-align:left;">0.50</div></div>
+        <div class="breakdown-row" style="grid-template-columns:160px 1fr;"><div class="breakdown-label">identity_hate</div><div class="breakdown-val" style="text-align:left;">0.30</div></div>
+      </div>
+      <div class="card" style="margin-top:16px;">
+        <div class="card-label">API Base</div>
+        <div class="summary-text" id="apiBaseText" style="margin:0;">—</div>
+      </div>
+    </div>
+
+    <!-- ================= EXTENSION VIEW ================= -->
+    <div class="view" id="view-extension">
+      <div class="topbar"><div><h1>Chrome <span class="accent">Extension</span></h1><p>Take ToxicGuard onto real platforms — moderate comments live as you scroll.</p></div></div>
+      <div class="card">
+        <div class="panel-title"><span class="ic">⧉</span> Live moderation, everywhere you browse</div>
+        <div class="summary-text" style="margin-bottom:14px;">The extension runs on YouTube, Instagram, Twitter/X and Reddit. It reads visible comments, sends them to this same backend, and overlays a badge on anything flagged — click a badge for the same explanation you see here.</div>
+        <div class="check-item"><span class="cm">✓</span> Loaded via <code>chrome://extensions</code> → Developer mode → Load unpacked</div>
+        <div class="check-item"><span class="cm">✓</span> Requires this backend running on <code>localhost:5000</code></div>
+        <div class="check-item"><span class="cm">✓</span> Toggle live moderation per-tab from the extension popup</div>
+      </div>
+    </div>
+
+    <!-- ================= API DOCS VIEW ================= -->
+    <div class="view" id="view-apidocs">
+      <div class="topbar"><div><h1>API <span class="accent">Docs</span></h1><p>Every route this Flask backend exposes.</p></div></div>
+      <div class="card">
+        <div class="endpoint-row"><span class="method-chip get">GET</span><code class="path">/api/v1/health</code><span>Liveness check + model version</span></div>
+        <div class="endpoint-row"><span class="method-chip get">GET</span><code class="path">/api/v1/model/info</code><span>Toxicity &amp; emotion label lists</span></div>
+        <div class="endpoint-row"><span class="method-chip post">POST</span><code class="path">/api/v1/predict</code><span><code>{text}</code> → toxicity + emotion + latency</span></div>
+        <div class="endpoint-row"><span class="method-chip post">POST</span><code class="path">/api/v1/predict/batch</code><span><code>{texts:[...]}</code> → list of results</span></div>
+        <div class="endpoint-row"><span class="method-chip post">POST</span><code class="path">/api/v1/explain</code><span><code>{text,label}</code> → SHAP explanation + faithfulness score</span></div>
+      </div>
+    </div>
+
+    <!-- ================= ABOUT VIEW ================= -->
+    <div class="view" id="view-about">
+      <div class="topbar"><div><h1><span class="accent">About</span> ToxicGuard</h1></div></div>
+      <div class="card">
+        <div class="summary-text" style="margin:0;">
+          ToxicGuard is an emotion-aware, explainable toxic comment filtering system. It scores text across six toxicity
+          categories and seven emotions using a fine-tuned transformer, then explains its decisions with SHAP token
+          attributions verified for faithfulness. Dashboard and History data shown here are computed entirely from your
+          own analyses, stored locally in this browser — nothing is sent anywhere except to your own backend.
+        </div>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<script>
+const API_BASE = window.location.origin + "/api/v1";
+document.getElementById('apiBaseText').textContent = API_BASE;
+
+/* ---------------- navigation ---------------- */
+document.querySelectorAll('.navitem').forEach(item => {
+  item.addEventListener('click', () => {
+    document.querySelectorAll('.navitem').forEach(i => i.classList.remove('active'));
+    document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
+    item.classList.add('active');
+    document.getElementById('view-' + item.dataset.view).classList.add('active');
+    if(item.dataset.view === 'dashboard') renderDashboard();
+    if(item.dataset.view === 'history') renderHistory();
+  });
+});
+
+/* ---------------- health check ---------------- */
+async function checkHealth(){
+  try{
+    const res = await fetch(`${API_BASE}/health`);
+    const data = await res.json();
+    document.getElementById('statusText').textContent = `online · ${data.model_version}`;
+  }catch(e){
+    document.getElementById('statusDot').classList.add('offline');
+    document.getElementById('statusText').textContent = 'backend offline';
+  }
+}
+checkHealth();
+
+/* ---------------- history storage (localStorage) ---------------- */
+const HISTORY_KEY = 'toxicguard_history';
+function loadHistory(){
+  try{ return JSON.parse(localStorage.getItem(HISTORY_KEY)) || []; }catch(e){ return []; }
+}
+function saveHistoryEntry(entry){
+  const h = loadHistory();
+  h.unshift(entry);
+  localStorage.setItem(HISTORY_KEY, JSON.stringify(h.slice(0, 300)));
+}
+
+/* ---------------- gauge (SVG arc) ---------------- */
+function riskBucket(score){
+  if(score >= 70) return {label:'High Risk', cls:'high', color:'#e34a4a'};
+  if(score >= 35) return {label:'Medium Risk', cls:'medium', color:'#e0a63d'};
+  return {label:'Low Risk', cls:'low', color:'#3ecf8e'};
+}
+
+function drawGauge(score){
+  const theta = Math.PI * (1 - score/100);
+  const cx=100, cy=100, r=80;
+  const mx = cx + r*Math.cos(theta);
+  const my = cy - r*Math.sin(theta);
+  const svg = `
+    <svg viewBox="0 0 200 110" width="220" height="121">
+      <defs>
+        <linearGradient id="gaugeGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stop-color="#3ecf8e"/>
+          <stop offset="50%" stop-color="#e0a63d"/>
+          <stop offset="100%" stop-color="#e34a4a"/>
+        </linearGradient>
+      </defs>
+      <path d="M20,100 A80,80 0 0 1 180,100" fill="none" stroke="url(#gaugeGrad)" stroke-width="14" stroke-linecap="round"/>
+      <circle cx="${mx}" cy="${my}" r="7" fill="#fff" stroke="#0a0c12" stroke-width="3"/>
+    </svg>`;
+  document.getElementById('gaugeSvg').innerHTML = svg;
+}
+
+/* ---------------- charts ---------------- */
+let radarChartInstance = null;
+function drawRadar(toxicity){
+  const labels = Object.keys(toxicity).map(k => k.replace('_',' '));
+  const data = Object.values(toxicity).map(v => Math.round(v.probability*100));
+  const ctx = document.getElementById('radarChart');
+  if(radarChartInstance) radarChartInstance.destroy();
+  radarChartInstance = new Chart(ctx, {
+    type: 'radar',
+    data: { labels, datasets: [{ data, backgroundColor:'rgba(227,74,74,0.25)', borderColor:'#e34a4a', pointBackgroundColor:'#e34a4a' }] },
+    options: {
+      plugins:{ legend:{ display:false } },
+      scales:{ r:{ min:0, max:100, ticks:{ display:false, stepSize:25 }, grid:{ color:'#232838' }, angleLines:{ color:'#232838' },
+        pointLabels:{ color:'#8b93a7', font:{ size:10 } } } }
+    }
+  });
+}
+
+let trendChartInstance = null, donutChartInstance = null;
+function drawTrend(history){
+  const days = [];
+  for(let i=6;i>=0;i--){
+    const d = new Date(); d.setDate(d.getDate()-i);
+    days.push(d.toISOString().slice(0,10));
+  }
+  const values = days.map(day => {
+    const entries = history.filter(h => h.timestamp.slice(0,10) === day);
+    if(entries.length === 0) return 0;
+    const avg = entries.reduce((s,e)=>s+e.maxProb,0) / entries.length;
+    return Math.round(avg*100);
+  });
+  const labels = days.map(d => new Date(d).toLocaleDateString('en-US',{weekday:'short'}));
+  const ctx = document.getElementById('trendChart');
+  if(trendChartInstance) trendChartInstance.destroy();
+  trendChartInstance = new Chart(ctx, {
+    type:'line',
+    data:{ labels, datasets:[{ data:values, borderColor:'#e34a4a', backgroundColor:'rgba(227,74,74,0.15)', fill:true, tension:0.35, pointRadius:3 }]},
+    options:{ plugins:{ legend:{display:false} }, scales:{
+      y:{ min:0, max:100, ticks:{ color:'#8b93a7', callback:v=>v+'%' }, grid:{ color:'#1b2030' } },
+      x:{ ticks:{ color:'#8b93a7' }, grid:{ display:false } } } }
+  });
+}
+
+function drawDonut(history){
+  const labels = ['toxic','severe_toxic','obscene','threat','insult','identity_hate'];
+  const colors = ['#e34a4a','#8f4fd6','#e0a63d','#c15ce0','#5c9de0','#3ecf8e'];
+  const counts = labels.map(l => history.filter(h => h.toxicity && h.toxicity[l] && h.toxicity[l].flagged).length);
+  const total = counts.reduce((a,b)=>a+b,0);
+  const ctx = document.getElementById('donutChart');
+  if(donutChartInstance) donutChartInstance.destroy();
+  if(total === 0){ ctx.parentElement.innerHTML = '<div class="card-label">Category Distribution</div><div class="empty-state" style="padding:24px;">No flagged categories yet.</div>'; return; }
+  donutChartInstance = new Chart(ctx, {
+    type:'doughnut',
+    data:{ labels:labels.map(l=>l.replace('_',' ')), datasets:[{ data:counts, backgroundColor:colors, borderWidth:0 }] },
+    options:{ plugins:{ legend:{ position:'right', labels:{ color:'#eef0f5', font:{size:11}, boxWidth:10 } } }, cutout:'62%' }
+  });
+}
+
+/* ---------------- dashboard ---------------- */
+function renderDashboard(){
+  const history = loadHistory();
+  if(history.length === 0){
+    document.getElementById('dashboardEmpty').style.display = 'block';
+    document.getElementById('dashboardContent').style.display = 'none';
+    return;
+  }
+  document.getElementById('dashboardEmpty').style.display = 'none';
+  document.getElementById('dashboardContent').style.display = 'block';
+
+  const toxicCount = history.filter(h=>h.is_toxic).length;
+  const safeCount = history.length - toxicCount;
+  const avgTox = Math.round((history.reduce((s,h)=>s+h.maxProb,0)/history.length)*100);
+  const emotionCounts = {};
+  history.forEach(h => { emotionCounts[h.emotion] = (emotionCounts[h.emotion]||0)+1; });
+  const topEmotion = Object.entries(emotionCounts).sort((a,b)=>b[1]-a[1])[0];
+  const emojiMap = {anger:'😠',disgust:'🤢',fear:'😨',joy:'😄',neutral:'😐',sadness:'😢',surprise:'😲'};
+
+  document.getElementById('statTotal').textContent = history.length;
+  document.getElementById('statToxic').textContent = toxicCount;
+  document.getElementById('statSafe').textContent = safeCount;
+  document.getElementById('statAvg').textContent = avgTox + '%';
+  document.getElementById('statEmotion').innerHTML = `${emojiMap[topEmotion[0]]||''} ${topEmotion[0]}`;
+
+  drawTrend(history);
+  drawDonut(history);
+}
+
+/* ---------------- history table ---------------- */
+function renderHistory(){
+  const history = loadHistory();
+  if(history.length === 0){
+    document.getElementById('historyEmpty').style.display = 'block';
+    document.getElementById('historyTable').style.display = 'none';
+    return;
+  }
+  document.getElementById('historyEmpty').style.display = 'none';
+  document.getElementById('historyTable').style.display = 'table';
+  const body = document.getElementById('historyBody');
+  body.innerHTML = '';
+  history.slice(0,100).forEach(h => {
+    const tr = document.createElement('tr');
+    const time = new Date(h.timestamp).toLocaleString();
+    tr.innerHTML = `
+      <td style="font-family:var(--mono); font-size:0.74rem; color:var(--muted); white-space:nowrap;">${time}</td>
+      <td>${h.text.length > 60 ? h.text.slice(0,60)+'…' : h.text}</td>
+      <td><span class="badge-sm ${h.is_toxic?'flagged':'clean'}">${h.is_toxic?'FLAGGED':'CLEAN'}</span></td>
+      <td>${h.primaryLabel || '—'}</td>
+    `;
+    tr.addEventListener('click', () => {
+      document.getElementById('commentInput').value = h.text;
+      document.querySelector('.navitem[data-view="analyze"]').click();
+    });
+    body.appendChild(tr);
+  });
+}
+document.getElementById('clearHistoryBtn').addEventListener('click', () => {
+  if(confirm('Clear all local history? This cannot be undone.')){
+    localStorage.removeItem(HISTORY_KEY);
+    renderHistory();
+  }
+});
+
+/* ---------------- analyze flow ---------------- */
+const input = document.getElementById('commentInput');
+document.getElementById('charCount').textContent = 0;
+input.addEventListener('input', () => { document.getElementById('charCount').textContent = input.value.length; });
+
+let lastResult = null, lastExplain = null;
+
+function labelColor(label){
+  const map = { insult:'#e34a4a', obscene:'#e0a63d', threat:'#c15ce0', identity_hate:'#5c9de0', toxic:'#e34a4a', severe_toxic:'#8f4fd6' };
+  return map[label] || '#e34a4a';
+}
+
+async function fetchExplanationFor(label, text){
+  try{
+    const res = await fetch(`${API_BASE}/explain`, {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({ text, label })
+    });
+    return await res.json();
+  }catch(e){ return null; }
+}
+
+function renderHighlighted(text, explain){
+  const box = document.getElementById('highlightedText');
+  if(!explain || !explain.top_tokens || explain.top_tokens.length === 0){
+    box.textContent = text;
+    document.getElementById('phraseBox').style.display = 'none';
+    return;
+  }
+  let html = text;
+  explain.top_tokens.filter(t=>t.impact>0).forEach(t => {
+    const safe = t.token.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const re = new RegExp(`(${safe})`, 'gi');
+    html = html.replace(re, '<mark class="flag">$1</mark>');
+  });
+  box.innerHTML = html;
+
+  const flagged = explain.top_tokens.filter(t=>t.impact>0);
+  if(flagged.length){
+    document.getElementById('phraseBox').style.display = 'flex';
+    document.getElementById('phraseChip').textContent = flagged.map(t=>t.token).join(' ');
+    document.getElementById('phraseDesc').textContent = `This phrase is strongly associated with ${explain.label.replace('_',' ')} language.`;
+    document.getElementById('impactChip').textContent = flagged[0].impact >= 0.15 ? 'High Impact' : 'Moderate Impact';
+  } else {
+    document.getElementById('phraseBox').style.display = 'none';
+  }
+}
+
+async function analyze(){
+  const text = input.value.trim();
+  if(!text) return;
+
+  const analyzeBtn = document.getElementById('analyzeBtn');
+  analyzeBtn.disabled = true; analyzeBtn.textContent = 'Analyzing…';
+
+  try{
+    const res = await fetch(`${API_BASE}/predict`, {
+      method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ text })
+    });
+    const data = await res.json();
+    if(data.error){ alert(data.error); return; }
+    lastResult = data;
+
+    document.getElementById('results').style.display = 'block';
+
+    const probs = Object.entries(data.toxicity).map(([k,v]) => [k, v.probability]);
+    const maxEntry = probs.sort((a,b)=>b[1]-a[1])[0];
+    const maxProb = maxEntry[1];
+    const scorePct = Math.round(maxProb*100);
+    const risk = riskBucket(scorePct);
+
+    const banner = document.getElementById('verdictBanner');
+    banner.className = 'verdict-banner ' + (data.is_toxic ? 'flagged' : 'clean');
+    document.getElementById('vbIcon').textContent = data.is_toxic ? '⚠' : '✓';
+    document.getElementById('vbTitle').textContent = data.is_toxic ? 'Toxicity Detected' : 'Comment Looks Clean';
+    document.getElementById('vbSub').textContent = data.is_toxic
+      ? 'This comment violates our community guidelines.'
+      : 'No toxicity categories crossed threshold.';
+    document.getElementById('vbScore').textContent = scorePct + '%';
+    const chip = document.getElementById('riskChip');
+    chip.textContent = risk.label.toUpperCase(); chip.className = 'risk-chip ' + risk.cls;
+
+    drawGauge(scorePct);
+    document.getElementById('gaugeScoreText').textContent = scorePct + '%';
+    document.getElementById('gaugeCaption').textContent = risk.label;
+
+    const emojiMap = {anger:'😠',disgust:'🤢',fear:'😨',joy:'😄',neutral:'😐',sadness:'😢',surprise:'😲'};
+    document.getElementById('emotionCircle').textContent = emojiMap[data.emotion.top_emotion] || '🙂';
+    document.getElementById('emotionName').textContent = data.emotion.top_emotion;
+    document.getElementById('emotionConf').textContent = Math.round(data.emotion.confidence*100) + '% confidence';
+
+    const breakdownList = document.getElementById('breakdownList');
+    breakdownList.innerHTML = '';
+    Object.entries(data.toxicity).sort((a,b)=>b[1].probability-a[1].probability).forEach(([label, d]) => {
+      const pct = Math.round(d.probability*100);
+      const row = document.createElement('div');
+      row.className = 'breakdown-row';
+      row.innerHTML = `
+        <div class="breakdown-label">${label.replace('_',' ')}</div>
+        <div class="breakdown-track"><div class="breakdown-fill" style="width:${pct}%; background:${labelColor(label)}"></div></div>
+        <div class="breakdown-val">${pct}%</div>`;
+      breakdownList.appendChild(row);
+    });
+
+    drawRadar(data.toxicity);
+
+    let explainData = null;
+    let primaryLabel = null;
+    if(data.is_toxic){
+      primaryLabel = maxEntry[0];
+      explainData = await fetchExplanationFor(primaryLabel, text);
+      lastExplain = explainData;
+    } else {
+      lastExplain = null;
+    }
+    renderHighlighted(text, explainData);
+
+    document.getElementById('summaryText').textContent = data.is_toxic
+      ? `This comment is classified as ${primaryLabel.replace('_',' ')}, primarily due to ${explainData && explainData.flagged_phrase ? 'the phrase "' + explainData.flagged_phrase + '"' : 'flagged language'}.`
+      : 'This comment does not contain language associated with any toxicity category.';
+    const checkList = document.getElementById('checkList');
+    checkList.innerHTML = '';
+    if(data.is_toxic){
+      const points = [
+        explainData && explainData.flagged_phrase ? `The phrase "${explainData.flagged_phrase}" is a strong signal for ${primaryLabel.replace('_',' ')}.` : `Language patterns match known ${primaryLabel.replace('_',' ')} examples.`,
+        `Toxicity confidence of ${Math.round(maxProb*100)}% exceeds the configured threshold.`,
+        `Detected emotion (${data.emotion.top_emotion}) is consistent with this category.`
+      ];
+      points.forEach(p => { const d = document.createElement('div'); d.className='check-item'; d.innerHTML = `<span class="cm">✓</span><span>${p}</span>`; checkList.appendChild(d); });
+    }
+    document.getElementById('primaryCatChip').textContent = data.is_toxic ? primaryLabel.replace('_',' ') : 'none';
+    document.getElementById('primaryConfChip').textContent = data.is_toxic ? `Confidence: ${scorePct}%` : '—';
+
+    document.getElementById('modSuggestionText').textContent = data.is_toxic
+      ? 'We recommend blocking this comment to maintain a safe and positive environment.'
+      : 'This comment is safe to publish — no moderation action needed.';
+    document.getElementById('modConfidence').textContent = `Confidence: ${scorePct}%`;
+    const blockBtn = document.getElementById('blockBtn');
+    blockBtn.className = 'btn-block' + (data.is_toxic ? '' : ' allowed');
+    blockBtn.textContent = data.is_toxic ? '🚫 Block Comment' : '✓ Allow Comment';
+    blockBtn.onclick = () => alert(data.is_toxic ? 'Comment marked as blocked in this session.' : 'Comment marked as allowed in this session.');
+
+    document.getElementById('baOriginal').textContent = text;
+    const baResult = document.getElementById('baResult');
+    baResult.className = 'ba-result ' + (data.is_toxic ? 'blocked' : 'allowed');
+    document.getElementById('baResultTitle').innerHTML = data.is_toxic ? '⛔ Comment blocked' : '✅ Comment allowed';
+    document.getElementById('baResultSub').textContent = data.is_toxic ? 'This comment violates our community guidelines.' : 'This comment meets community guidelines.';
+
+    document.getElementById('detailLink').onclick = () => {
+      if(data.is_toxic) fetchExplanationFor(primaryLabel, text).then(d => alert(d.human_readable));
+    };
+
+    saveHistoryEntry({
+      timestamp: new Date().toISOString(),
+      text, is_toxic: data.is_toxic, toxicity: data.toxicity,
+      emotion: data.emotion.top_emotion, maxProb, primaryLabel: primaryLabel ? primaryLabel.replace('_',' ') : null
+    });
+
+  }catch(e){
+    alert('Request failed — make sure the Flask backend is running on this origin.');
+  }finally{
+    analyzeBtn.disabled = false; analyzeBtn.textContent = '✨ Analyze Comment';
+  }
+}
+document.getElementById('analyzeBtn').addEventListener('click', analyze);
+input.addEventListener('keydown', (e) => { if(e.key==='Enter' && (e.metaKey||e.ctrlKey)) analyze(); });
+
+/* ---------------- export report ---------------- */
+document.getElementById('exportBtn').addEventListener('click', () => {
+  if(!lastResult){ alert('Analyze a comment first.'); return; }
+  const lines = [
+    'TOXICGUARD ANALYSIS REPORT', '='.repeat(30), '',
+    `Timestamp: ${new Date().toLocaleString()}`,
+    `Comment: ${lastResult.text}`, '',
+    `Verdict: ${lastResult.is_toxic ? 'TOXIC' : 'CLEAN'}`, '',
+    'Toxicity Breakdown:',
+    ...Object.entries(lastResult.toxicity).map(([k,v]) => `  ${k}: ${Math.round(v.probability*100)}% ${v.flagged?'(flagged)':''}`),
+    '', `Detected Emotion: ${lastResult.emotion.top_emotion} (${Math.round(lastResult.emotion.confidence*100)}%)`, '',
+    lastExplain ? `Explanation: ${lastExplain.human_readable}` : '',
+    `Inference latency: ${lastResult.latency_ms}ms`
+  ];
+  const blob = new Blob([lines.join('\n')], {type:'text/plain'});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `toxicguard-report-${Date.now()}.txt`;
+  a.click();
+});
+</script>
+</body>
+</html>
